@@ -1,0 +1,17 @@
+{
+  "name": "base-runtime-minimal",
+  "version": "0.1.0",
+  "description": "Module: the minimal runtime, a host of planes started on a deployed folder; its runtime plane's records, its lock, its stop.",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "test": "brittle-bare test/*.test.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "fs-native-extensions": "1.5.3"
+  },
+  "devDependencies": {
+    "brittle": "4.5.0"
+  }
+}
