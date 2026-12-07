@@ -3,8 +3,7 @@
 The minimal runtime: a host of planes started on a deployed folder, its records in its runtime plane, run and stopped.
 
 A runtime that serves a complete folder: deploy builds it, the runtime
-is started on it last, `bare <bundle> <dir>`. Here it hosts the runtime
-plane alone: it takes no requests yet. Offered by
+is started on it last, `bare <bundle> <dir>`. It hosts the runtime plane alone: it takes no requests. Offered by
 `haiccing/base-runtime-minimal`, whose `run.js` calls `run`; its `stop`
 ends one by its folder.
 
