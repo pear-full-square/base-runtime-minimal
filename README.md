@@ -22,14 +22,16 @@ ends one by its folder.
   runtime/inbox/         the runtime plane's inbox: its folder, .layer.json
   runtime/done/          its done: a record a file, by offset, in buckets
     17965/179655/1796558400123.json
-  runtime.lock           the runtime's lock, its pid in it (not committed)
+  runtime.lock           the runtime's lock, its pid in it while held (not committed)
 ```
 
 ## Design
 
 - **Running means its lock held**: `runtime.lock`, an operating system's
-  lock for the runtime's life (`fs-native-extensions`); a pid alone is
-  never trusted. `held(file)` tries it, `alive(pid)` asks the system.
+  lock for the runtime's life (`fs-native-extensions`), its pid in the
+  file while it holds it, cleared at its end; a pid alone is never
+  trusted, nor one not alive. `held(file)` tries it, `alive(pid)` asks
+  the system.
 - **Nothing decided at start**: what deploy wrote is what it serves; it
   makes no folder, no branch.
 - **Its records**: a command each, `runtime/start`, `runtime/stop`, a

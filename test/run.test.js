@@ -11,6 +11,7 @@ import { p2pgitBackend, openRepo, writer } from 'mycelium-git'
 import { run, stop, held, alive, LOCK, DONE_LAYER, INBOX_LAYER } from '../index.js'
 
 const FIXTURE = new URL('./fixtures/run.js', import.meta.url).pathname
+const LATE = new URL('./fixtures/late.js', import.meta.url).pathname
 const author = { name: 'test', email: 'test@localhost' }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -64,8 +65,9 @@ async function until (dir, command) {
   return null
 }
 
-test('started on a folder: runtime/start committed, its lock held, its pid in it; a second refused; stop: runtime/stop committed, the lock free, the process gone within 5 s', { timeout: 60000 }, async (t) => {
+test('started on a folder: runtime/start committed, its lock held, its pid alone in it (an earlier one gone); a second refused; stop: runtime/stop committed, the lock free and its pid cleared, the process gone within 5 s', { timeout: 60000 }, async (t) => {
   const dir = await folder()
+  writeFileSync(join(dir, LOCK), '99999999\nan earlier runtime\'s, longer than a pid\n')
   const one = started(dir)
   try {
     const start = await until(dir, 'runtime/start')
@@ -75,7 +77,7 @@ test('started on a folder: runtime/start committed, its lock held, its pid in it
     t.alike(start?.value.form, { protocol: 'runtime', action: 'start', uri: ['main', '.'], args: [], flags: {} }, 'its form: runtime/start, at the deployment')
     t.is(start?.headers.valueType, 'haiccing/base-request-read-only/request', 'the request record')
     t.ok(held(join(dir, LOCK)), 'its lock held')
-    t.is(readFileSync(join(dir, LOCK), 'utf8').trim(), String(one.child.pid), 'its pid in the lock\'s file')
+    t.is(readFileSync(join(dir, LOCK), 'utf8'), `${one.child.pid}\n`, 'its pid alone in the lock\'s file, the earlier gone')
 
     const two = started(dir)
     t.is(await two.exited, 1, 'a second runtime on the folder: exit 1')
@@ -89,6 +91,7 @@ test('started on a folder: runtime/start committed, its lock held, its pid in it
     t.ok(Date.now() - began < 5000, 'the process gone within 5 s')
     t.absent(alive(one.child.pid), 'not alive')
     t.absent(held(join(dir, LOCK)), 'the lock free')
+    t.is(readFileSync(join(dir, LOCK), 'utf8'), '', 'its pid cleared')
     const after = await committed(dir)
     t.alike(after.map(r => r.value.command), ['runtime/start', 'runtime/stop'], 'runtime/stop committed after runtime/start')
     t.ok(/^Stopped, on SIGTERM/.test(after[1].value.returned.message), `its message: ${after[1].value.returned.message}`)
@@ -111,6 +114,48 @@ test('its lock free, a pid in its file: never signalled, null', { timeout: 30000
     t.is(await stop({ dir: join(dir, 'nowhere') }), null, 'no lock\'s file: null')
   } finally {
     other.kill('SIGKILL')
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// A stand-in taking the lock over an earlier pid, writing its own after ms:
+// once the lock is taken (said on its stdout).
+async function late (dir, ms) {
+  const child = spawn(os.execPath(), [LATE, dir, String(ms)], { stdio: ['ignore', 'pipe', 'ignore'] })
+  const exited = new Promise(resolve => child.on('exit', code => resolve(code)))
+  await new Promise(resolve => child.stdout.once('data', resolve))
+  child.stdout.on('data', () => {})
+  return { child, exited }
+}
+
+test('its lock just taken over an earlier pid, its own not yet written: stop reads again and signals the pid written, never the earlier; none alive named in time: throws, nothing signalled', { timeout: 30000 }, async (t) => {
+  const dir = await folder()
+  const file = join(dir, LOCK)
+  // an earlier runtime's pid: a process ended
+  const gone = spawn('true', [], { stdio: 'ignore' })
+  await new Promise(resolve => gone.on('exit', resolve))
+  const holders = []
+  try {
+    writeFileSync(file, `${gone.pid}\n`)
+    const one = await late(dir, 800)
+    holders.push(one)
+    t.ok(held(file), 'its lock held')
+    t.is(readFileSync(file, 'utf8'), `${gone.pid}\n`, 'its file: the earlier pid, not alive')
+    t.absent(alive(gone.pid), 'the earlier: not alive')
+    t.alike(await stop({ dir }), { pid: one.child.pid, how: 'SIGTERM' }, 'stop: the pid written once read again, by SIGTERM')
+    t.is(await one.exited, 0, 'it ended on SIGTERM')
+
+    writeFileSync(file, `${gone.pid}\n`)
+    const two = await late(dir, 60000)
+    holders.push(two)
+    const began = Date.now()
+    await t.exception(stop({ dir }), /its lock is held, its file names no live pid/, 'none alive named: throws')
+    const ms = Date.now() - began
+    t.ok(ms >= 1500 && ms < 5000, `after its bound, 2 s (${ms} ms)`)
+    t.ok(alive(two.child.pid), 'the lock\'s holder: not signalled')
+    t.ok(held(file), 'its lock still held')
+  } finally {
+    for (const h of holders) if (alive(h.child.pid)) h.child.kill('SIGKILL')
     rmSync(dir, { recursive: true, force: true })
   }
 })

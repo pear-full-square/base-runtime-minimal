@@ -33,7 +33,10 @@ returns `1`.
 
 - **Running means its lock held**: an operating system's lock on
   `<dir>/runtime.lock`, held for its life, its pid written in the file;
-  a second runtime on the folder refuses to start.
+  a second runtime on the folder refuses to start. The file emptied as
+  the lock is taken, before its pid is written, and emptied again before
+  it is released: no earlier pid is read with its lock held, none left
+  after.
 - **Held up while it runs** by its signals' handles, SIGTERM and SIGINT,
   referenced: Bare's process module leaves its own unreferenced, so
   without them the process would end when its top level ends.

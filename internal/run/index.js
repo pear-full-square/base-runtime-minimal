@@ -3,7 +3,7 @@
 // until SIGTERM or SIGINT, then its stop recorded and committed, its lock
 // released (README.md beside it). Nothing decided, nothing written as
 // setup: what deploy wrote is what it serves.
-import fs, { openSync, closeSync, writeFileSync, readFileSync, existsSync } from 'bare-fs'
+import fs, { openSync, closeSync, ftruncateSync, writeSync, readFileSync, existsSync } from 'bare-fs'
 import { join } from 'bare-path'
 import os from 'bare-os'
 import Signal from 'bare-signals'
@@ -62,15 +62,19 @@ export async function run ({ dir, printError = () => {} }) {
     return 1
   }
   const pid = os.pid()
-  // the lock's file says whose it is (written through another descriptor:
-  // the lock is the open description's, kept)
-  writeFileSync(file, `${pid}\n`)
+  // the lock's file says whose it is: emptied first, so an earlier
+  // runtime's pid is never read with the lock held, then its own written
+  // (through the locked descriptor, appending: at the start)
+  ftruncateSync(fd, 0)
+  writeSync(fd, `${pid}\n`)
   // held up while it runs: its signals' handles, referenced (Bare's process
   // module leaves its own unreferenced)
   const signals = SIGNALS.map(name => new Signal(name))
   const stopped = new Promise(resolve => { for (const [i, s] of signals.entries()) s.on('signal', () => resolve(SIGNALS[i])).start() })
   const release = async () => {
     await Promise.all(signals.map(s => s.close()))
+    // its pid cleared, then the lock released: no pid left for a later stop
+    ftruncateSync(fd, 0)
     closeSync(fd)
   }
   let done = null
