@@ -9,10 +9,10 @@
   },
   "license": "MIT",
   "dependencies": {
-    "fs-native-extensions": "1.5.3"
+    "fs-native-extensions": "latest"
   },
   "devDependencies": {
-    "brittle": "4.5.0"
+    "brittle": "latest"
   },
   "status": "active",
   "pending": []
